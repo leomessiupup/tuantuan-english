@@ -1,0 +1,15 @@
+{
+  "name": "tuantuan-e2e",
+  "private": true,
+  "type": "module",
+  "description": "团团英语岛 的浏览器自动化测试 (用本机的 Chrome)",
+  "scripts": {
+    "all": "node all.mjs",
+    "more": "node more.mjs",
+    "audio": "node audio.mjs",
+    "smoke": "node smoke.mjs g3"
+  },
+  "dependencies": {
+    "puppeteer-core": "^23.11.1"
+  }
+}

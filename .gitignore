@@ -1,0 +1,6 @@
+.toolchain/
+dist/
+tools/android/release.keystore
+node_modules/
+.DS_Store
+tools/e2e/shots/

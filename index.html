@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>团团英语岛</title>
+<meta name="description" content="边玩边学的儿童英语：跟着学校课本走（湘鲁版 / 人教版），2–12 岁">
+<meta name="theme-color" content="#06d6a0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="团团英语岛">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app" class="app"></div>
+<noscript>请开启 JavaScript 后使用。</noscript>
+
+<script src="js/util.js"></script>
+<script src="js/data/00-core.js"></script>
+<script src="js/data/10-pre.js"></script>
+<script src="js/data/20-g12.js"></script>
+<script src="js/data/40-pep-new-3.js"></script>
+<script src="js/data/41-pep-new-4.js"></script>
+<script src="js/data/42-pep-new-5.js"></script>
+<script src="js/data/43-pep-new-6.js"></script>
+<script src="js/data/30-pep-classic-34.js"></script>
+<script src="js/data/31-pep-classic-56.js"></script>
+<script src="js/data/50-xl-3.js"></script>
+<script src="js/data/51-xl-4.js"></script>
+<script src="js/data/52-xl-5.js"></script>
+<script src="js/data/53-xl-6.js"></script>
+<script src="js/stickers.js"></script>
+<script src="js/audio-manifest.js"></script>
+<script src="js/store.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/games.js"></script>
+<script src="js/ui.js"></script>
+<script>
+  window.onerror = function (msg, src, line) {
+    // 出错时给家长一个看得懂的提示, 而不是白屏
+    var a = document.getElementById('app');
+    if (a && !a.firstChild) a.innerHTML = '<p style="padding:24px;font-size:16px;line-height:1.6">页面加载出了点问题，请刷新重试。<br><small style="color:#888">' + String(msg) + ' @' + String(src).split('/').pop() + ':' + line + '</small></p>';
+  };
+  TT.start();
+</script>
+</body>
+</html>
