@@ -8,6 +8,9 @@
 - 不联网、不注册、没有广告；学习记录只存在孩子自己的设备上
 - 所有单词和句子都有预先生成好的英语朗读，不依赖设备的语音功能
 
+**在线打开：** https://leomessiupup.github.io/tuantuan-english/ （iPhone 用 Safari 打开后「分享 → 添加到主屏幕」）
+**安卓安装包：** [Releases](https://github.com/leomessiupup/tuantuan-english/releases/latest)
+
 ## 学什么
 
 | 阶段 | 适合年龄 | 内容 |
