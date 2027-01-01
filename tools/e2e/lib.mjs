@@ -53,3 +53,9 @@ export async function autoplay(page, act, { wrongFirst = false, maxMs = 90000 } 
   }
   throw new Error('autoplay timeout: ' + act);
 }
+
+/* 几件互不相干的事同时做, 最多 n 件一起 */
+export async function pool(n, jobs) {
+  const todo = jobs.slice();
+  await Promise.all(Array.from({ length: n }, async () => { while (todo.length) await todo.shift()(); }));
+}

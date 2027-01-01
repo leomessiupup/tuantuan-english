@@ -48,13 +48,13 @@
   }
 
   /* 设备自带语音合成, 只在缺少音频文件时兜底 */
-  function tts(text, lang) {
+  function tts(text, lang, rate) {
     return new Promise(function (res) {
       try {
         if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return res(false);
         var u = new SpeechSynthesisUtterance(text);
         u.lang = lang || 'en-US';
-        u.rate = 0.85;
+        u.rate = 0.85 * (rate || 1);
         var done = false;
         var fin = function () { if (!done) { done = true; res(true); } };
         u.onend = fin; u.onerror = fin;
@@ -65,7 +65,8 @@
     });
   }
 
-  function playFile(src, my) {
+  function playFile(src, my, rate) {
+    cutClip();
     return new Promise(function (res) {
       var v = el();
       var done = false, guard = null;
@@ -73,17 +74,23 @@
         if (done) return;
         done = true;
         if (guard) clearTimeout(guard);
-        v.onended = null; v.onerror = null;
+        // 已经换成别的录音在播了就别动: 那是人家的回调
+        if (v.onended === ended) v.onended = null;
+        if (v.onerror === failed) v.onerror = null;
         res(ok);
       }
+      function ended() { fin(true); }
+      function failed() { fin(false); }
       try {
-        v.onended = function () { fin(true); };
-        v.onerror = function () { fin(false); };
+        v.onended = ended;
+        v.onerror = failed;
         v.src = src;
         v.currentTime = 0;
+        // 换了地址以后浏览器会把速度改回 defaultPlaybackRate, 所以两个都要设
+        v.defaultPlaybackRate = v.playbackRate = rate || 1;
         var p = v.play();
         if (p && p.catch) p.catch(function () { fin(false); });
-        guard = setTimeout(function () { fin(my === token); }, 12000);
+        guard = setTimeout(function () { fin(my === token); }, 12000 / (rate || 1));
       } catch (e) { fin(false); }
     });
   }
@@ -128,8 +135,27 @@
     return playFile(fileOf(slug), my);
   };
 
+  /* 播放一段指定的录音 (出国旅游里的当地话和对白)。rate < 1 = 慢速。
+   * 和 say 不同: 被别的声音打断时会马上结束 (返回 false), 这样画面上说话的人能立刻闭嘴。 */
+  var cutter = null;
+  function cutClip() { var c = cutter; cutter = null; if (c) c(); }
+  var LOCALE = { th: 'th-TH', vi: 'vi-VN', en: 'en-US' };
+  A.clip = function (id, text, lang, rate) {
+    if (FAST) return quick(id);
+    cutClip();
+    var my = ++token;
+    if (document.hidden) return Promise.resolve(false);      // 已经切到后台 / 锁屏: 剧情自己往下走时不要突然出声
+    return new Promise(function (res) {
+      function back() { return my === token ? tts(text, LOCALE[lang], rate) : false; }
+      var p = has(id) ? playFile(fileOf(id), my, rate).then(function (ok) { return ok || back(); }) : Promise.resolve(back());
+      cutter = function () { res(false); };
+      p.then(function (ok) { if (my === token) cutter = null; res(ok); });
+    });
+  };
+
   A.stop = function () {
     token++;
+    cutClip();
     try { if (voice) voice.pause(); } catch (e) {}
     try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e2) {}
   };

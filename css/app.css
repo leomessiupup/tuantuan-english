@@ -146,6 +146,7 @@ small { font-size: .8rem; }
 .stg.on { border-color: var(--c1); background: #fff; }
 .stg-i { font-size: 28px; }
 .stg small { color: var(--mute); }
+@media (max-width: 420px) { .av { width: 42px; height: 42px; font-size: 25px; margin: 0 calc(8.33% - 21px) 8px; } }      /* 一行 6 个, 两行放完 */
 @media (max-width: 420px) { .stg { padding: 10px 1px; } .stg b { white-space: nowrap; font-size: .85rem; } .stg small { font-size: .72rem; } }
 /* 宽屏: 表单排紧凑一些, 一屏放得下, 不用滚动就能看到“开始冒险” */
 @media (min-width: 800px) {

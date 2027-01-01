@@ -205,6 +205,7 @@
       h('div', { class: 'r-stars' }, starEls),
       r.total ? h('div', { class: 'r-score' }, '答对 ' + r.correct + ' / ' + r.total) : null,
       h('div', { class: 'r-coins' }, '+' + r.coins + ' ', h('span', { class: 'coin' })),
+      o.extra ? o.extra(r) : null,
       btns);
     var ov = h('div', { class: 'result' }, card);
     ctx.el.appendChild(ov);
@@ -1083,6 +1084,13 @@
     live = ctx;
     playReview(ctx);
     return ctx;
+  };
+  /* 给别的玩法用的空外壳 (出国旅游的剧情和听力题, 见 js/travel/play.js)。
+   * opts 多一个 extra(r): 结算卡片上额外显示的内容 */
+  G.shell = function (root, opts) {
+    if (live) live.destroy();
+    live = new Shell(root, opts);
+    return live;
   };
   G.stop = function () { if (live) live.destroy(); };
   G.live = function () { return live; };

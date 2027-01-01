@@ -3,20 +3,32 @@
  * 语音文件: 播放过的自动缓存; 家长中心里可以一键全部下载。 */
 var VERSION = '__VERSION__';
 var CORE = __CORE__;
-var CORE_CACHE = 'tt-core-' + VERSION;
+var CORE_CACHE = 'tt-app-' + VERSION;
 var AUDIO_CACHE = 'tt-audio-__AUDIO__';   // 换了朗读的声音, 名字就会变, 旧语音自动清掉
 
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(CORE_CACHE).then(function (c) { return c.addAll(CORE); }).then(function () { return self.skipWaiting(); }));
+  // cache: 'reload' = 绕过浏览器自己的缓存, 免得刚发布的新版本里混进旧文件
+  var fresh = CORE.map(function (u) { return new Request(u, { cache: 'reload' }); });
+  e.waitUntil(caches.open(CORE_CACHE).then(function (c) { return c.addAll(fresh); }).then(function () { return self.skipWaiting(); }));
 });
 
+/* 换上新版本以后, 已经打开的页面还是旧的:
+ *   1.3 以后的页面自己会在合适的时候刷新 (见 ui.js 里的 controllerchange);
+ *   1.2 和更早的页面不会 (它们的缓存名字以 tt-core- 开头), 由这里替它刷新一次。 */
 self.addEventListener('activate', function (e) {
+  var old = false;
   e.waitUntil(caches.keys().then(function (keys) {
     return Promise.all(keys.map(function (k) {
-      if (k.indexOf('tt-core-') === 0 && k !== CORE_CACHE) return caches.delete(k);
+      if (k.indexOf('tt-core-') === 0) { old = true; return caches.delete(k); }
+      if (k.indexOf('tt-app-') === 0 && k !== CORE_CACHE) return caches.delete(k);
       if (k.indexOf('tt-audio-') === 0 && k !== AUDIO_CACHE) return caches.delete(k);
     }));
-  }).then(function () { return self.clients.claim(); }));
+  }).then(function () { return self.clients.claim(); }).then(function () {
+    if (!old) return;
+    return self.clients.matchAll({ type: 'window' }).then(function (list) {
+      list.forEach(function (c) { if (c.navigate) c.navigate(c.url.split('#')[0]).catch(function () {}); });
+    });
+  }));
 });
 
 /* Safari 播放音频时会发 Range 请求, 缓存里是完整文件, 需要自己切片返回 206 */

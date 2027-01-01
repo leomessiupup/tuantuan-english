@@ -1,11 +1,14 @@
 import fs from 'node:fs';
-import { launch, BASE, SHOTS, sleep, shot, tap, autoplay } from './lib.mjs';
+import { launch, BASE, SHOTS, sleep, shot, tap, autoplay, pool } from './lib.mjs';
 fs.mkdirSync(SHOTS, { recursive: true });
 const stage = process.argv[2] || 'g3';
 const unitKey = process.argv[3] || null;
 const { browser, page, errors } = await launch();
 await page.goto(BASE + '/?debug=1&fast=1#/', { waitUntil: 'networkidle0' });
-await shot(page, `${stage}-01-new`);
+/* 第一次打开: 先看到两大块, 点“课本”才问名字和年级 */
+await page.waitForSelector('#hub-travel'); await shot(page, `${stage}-00-first`);
+await tap(page, '#hub-book');
+await page.waitForSelector('.inp'); await shot(page, `${stage}-01-new`);
 await page.type('.inp', '豆豆');
 await tap(page, `.stg[data-stage="${stage}"]`);
 await shot(page, `${stage}-02-new-filled`);
@@ -18,7 +21,8 @@ await page.waitForSelector('.a-card');
 await shot(page, `${stage}-04-unit`);
 const acts = await page.evaluate(() => [...document.querySelectorAll('.a-card')].map(a => a.dataset.act));
 console.log('unit', key, 'acts', acts.join(','));
-for (const act of acts) {
+/* 各个活动分给 3 个浏览器同时玩; 第一个就是上面这个, 后面接着测复习和扭蛋 */
+const play = async (page, act) => {
   await tap(page, `.a-card[data-act="${act}"]`);
   await page.waitForSelector('.game');
   await sleep(act === 'mole' ? 2600 : 900);
@@ -31,7 +35,19 @@ for (const act of acts) {
   console.log(' ', act, JSON.stringify(r), ((Date.now() - t) / 1000).toFixed(1) + 's');
   await page.evaluate(() => [...document.querySelectorAll('.r-btns .btn')].pop().click());
   await page.waitForSelector('.a-card');
-}
+};
+const todo = acts.slice();
+await pool(3, [
+  async () => { while (todo.length) await play(page, todo.shift()); },
+  ...[1, 2].map(() => async () => {
+    const x = await launch();
+    await x.page.goto(BASE + '/?debug=1&fast=1#/', { waitUntil: 'networkidle0' });
+    await x.page.evaluate((s, k) => { TT.store.addProfile('豆豆', '🐼', s); location.hash = '#/unit/' + k; }, stage, key);
+    await x.page.waitForSelector('.a-card');
+    while (todo.length) await play(x.page, todo.shift());
+    errors.push(...x.errors); await x.browser.close();
+  })
+]);
 await shot(page, `${stage}-05-unit-after`);
 await page.goto(BASE + '/?debug=1&fast=1#/home'); await page.waitForSelector('.u-card'); await shot(page, `${stage}-06-home-after`);
 await tap(page, '.nav-b[data-nav="review"]'); await sleep(300); await shot(page, `${stage}-20-review`);

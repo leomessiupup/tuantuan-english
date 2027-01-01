@@ -1,8 +1,9 @@
-/* 团团英语岛 — 界面: 档案选择 / 首页 / 单元 / 游戏 / 复习 / 贴纸册 / 家长中心 */
+/* 团团英语岛 — 界面: 档案选择 / 课本英语 (首页 / 单元 / 游戏 / 复习) / 贴纸册 / 家长中心
+ * 入口页和“出国旅游”的页面在 js/travel/pages.js, 路由都在这里 */
 (function () {
   var TT = window.TT, h = TT.h, S = TT.store, snd = TT.snd, G = TT.game;
   var root;
-  var VERSION = '1.2.0';
+  var VERSION = '1.3.0';
   var AVATARS = ['🐼', '🦊', '🐰', '🐯', '🐵', '🦁', '🐸', '🐧', '🦄', '🐶', '🐱', '🐨'];
   var UNIT_COLORS = ['#ff6b6b', '#f4a261', '#2a9d8f', '#4cc9f0', '#7b61ff', '#f72585', '#06d6a0', '#3a86ff'];
   var GACHA_COST = 40;
@@ -72,43 +73,65 @@
     return function () { snd.fx('tap'); TT.go(fallback); };
   }
 
-  /* 安卓外壳的“返回键”: 有弹窗先关弹窗, 游戏中回到单元页, 其它页面回首页; 首页再按就退到桌面 */
+  /* 安卓外壳的“返回键”: 有弹窗先关弹窗, 否则一层一层往回退; 在入口页再按就退到桌面 */
   TT.back = function () {
     var open = modals.filter(function (m) { return !m.sticky; });
     if (modals.length > open.length) return 'stay';
     if (open.length) { closeModals(); return 'stay'; }
     var parts = location.hash.replace(/^#\/?/, '').split('/');
-    var name = parts[0] || 'home';
-    if (!S.me() || name === 'home' || (name === 'who' && !parts[1])) return 'exit';
-    if (name === 'who') TT.go('who');
+    var name = parts[0] || 'hub', any = S.profiles().length > 0;
+    if (name === 'hub' || (!S.me() && any && !(name === 'who' && parts[1]))) return 'exit';
+    if (name === 'who') TT.go(parts[1] && any ? 'who' : 'hub');
     else if (name === 'play') TT.go('unit/' + parts[1] + '/' + parts[2]);
     else if (name === 'review' && parts[1]) TT.go('review');
+    else if (name === 'trip' && parts[2]) TT.go('trip/' + parts[1]);
+    else if (name === 'phrases') TT.go('trip/' + parts[1]);
+    else if (name === 'trip' || name === 'passport') TT.go('travel');
+    else if (/^(travel|home|album|parent)$/.test(name)) TT.go('hub');
     else TT.go('home');
     return 'stay';
   };
 
-  var leaveHook = null;
+  var leaveHook = null, newer = false;
   function render() {
+    if (newer) { location.reload(); return; }            // 后台已经换成新版本: 趁切换页面的时候刷新
     if (leaveHook) { try { leaveHook(); } catch (e) {} leaveHook = null; }
     G.stop();
     snd.stop();
     closeModals();
     var parts = location.hash.replace(/^#\/?/, '').split('/').map(function (s) { try { return decodeURIComponent(s); } catch (e) { return s; } });
-    var name = parts[0] || 'home';
-    var p = S.me();
-    if (!p && name !== 'who') { name = 'who'; }
+    var name = parts[0] || 'hub';
+    var p = S.me(), any = S.profiles().length > 0;
+    /* 第一次打开先看到两大块: 点“旅游”直接进 (自动建一个临时档案), 点“课本”再问名字和年级 */
+    if (!p && !any && /^(travel|trip|phrases|passport)$/.test(name)) { p = S.addProfile('旅行者', '🐼', 'g3'); p.guest = true; }
+    var form = (!p || p.guest) && /^(home|unit|play|review)$/.test(name) && (p || !any);
+    if (form || (!p && (any || name !== 'hub'))) name = 'who';
+    var V = TT.travel.views, trip = TT.travel.trips[parts[1]] ? parts[1] : 'th';
     root.innerHTML = '';
     root.className = 'app v-' + name;
     window.scrollTo(0, 0);
     if (p) theme(p.stage);
-    if (name === 'who') viewWho(parts[1]);
+    if (form) viewNewProfile(p);
+    else if (name === 'who') viewWho(parts[1]);
     else if (name === 'unit') viewUnit(p, parts[1], parts[2]);
     else if (name === 'play') viewPlay(p, parts[1], parts[2], parts[3]);
     else if (name === 'review') viewReview(p, parts[1]);
     else if (name === 'album') viewAlbum(p);
     else if (name === 'parent') viewParent(p);
-    else viewHome(p);
+    else if (name === 'travel') V.travel(p);
+    else if (name === 'trip' && TT.travel.sceneById[parts[2]]) V.play(p, trip, parts[2], parts[3]);
+    else if (name === 'trip') V.trip(p, trip);
+    else if (name === 'phrases') V.phrases(p, trip, parts[2]);
+    else if (name === 'passport') V.passport(p);
+    else if (name === 'home') viewHome(p);
+    else V.hub(p);
   }
+  /* 重画当前页。keep = true 时停在原来的滚动位置 */
+  TT.refresh = function (keep) {
+    var y = window.pageYOffset || 0;
+    render();
+    if (keep) window.scrollTo(0, y);
+  };
   function theme(stageId) {
     var st = TT.stageById[stageId] || TT.stages[0];
     root.style.setProperty('--c1', st.color);
@@ -161,7 +184,7 @@
         h('span', { class: 'chip' + (S.streak(p) ? ' hot' : '') }, '🔥 ' + S.streak(p))));
   }
   function nav(active) {
-    var items = [['home', '🏝️', '冒险'], ['review', '🔁', '复习'], ['album', '🎁', '扭蛋'], ['parent', '👪', '家长']];
+    var items = [['hub', '🏠', '首页'], ['home', '🏝️', '冒险'], ['review', '🔁', '复习'], ['album', '🎁', '扭蛋'], ['parent', '👪', '家长']];
     return h('div', { class: 'nav' }, items.map(function (it) {
       return h('button', { class: 'nav-b' + (it[0] === active ? ' on' : ''), 'data-nav': it[0], onclick: function () { snd.fx('tap'); TT.go(it[0]); } },
         h('span', { class: 'nav-i' }, it[1]), h('span', { class: 'nav-t' }, it[2]));
@@ -182,22 +205,24 @@
   /* ================= 谁来玩 ================= */
   function viewWho(mode) {
     var list = S.profiles();
-    if (!list.length || mode === 'new') return viewNewProfile(list.length > 0);
+    if (!list.length || mode === 'new') return viewNewProfile(null);
     root.appendChild(h('div', { class: 'who' },
-      h('div', { class: 'logo' }, h('div', { class: 'logo-panda' }, '🐼'), h('h1', null, '团团英语岛'), h('p', null, '边玩边学 · 跟着课本走')),
+      h('div', { class: 'logo' }, h('div', { class: 'logo-panda' }, '🐼'), h('h1', null, '团团英语岛'), h('p', null, '课本英语 · 出国旅游 · 边玩边学')),
       h('h2', null, '谁来玩？'),
       h('div', { class: 'who-list' },
         list.map(function (p) {
           var st = TT.stageById[p.stage];
-          return h('button', { class: 'who-card', onclick: function () { snd.fx('ok'); S.select(p.id); TT.go('home'); } },
-            h('span', { class: 'who-av' }, p.avatar), h('span', { class: 'who-name' }, p.name), h('span', { class: 'who-st' }, st ? st.name : ''));
+          return h('button', { class: 'who-card', onclick: function () { snd.fx('ok'); S.select(p.id); TT.go('hub'); } },
+            h('span', { class: 'who-av' }, p.avatar), h('span', { class: 'who-name' }, p.name), h('span', { class: 'who-st' }, p.guest ? '出国旅游' : st ? st.name : ''));
         }),
         h('button', { class: 'who-card add', onclick: function () { snd.fx('tap'); TT.go('who/new'); } },
-          h('span', { class: 'who-av' }, '＋'), h('span', { class: 'who-name' }, '添加小朋友')))));
+          h('span', { class: 'who-av' }, '＋'), h('span', { class: 'who-name' }, '添加一个人')))));
   }
 
-  function viewNewProfile(canCancel) {
-    var name = h('input', { class: 'inp', type: 'text', maxlength: '8', placeholder: '小名，例如：豆豆' });
+  /* guest: 旅游时自动建的临时档案, 在这里补上名字和年级 (旅游进度、金币都留着) */
+  function viewNewProfile(guest) {
+    var book = !/^#\/who/.test(location.hash);            // 从“课本英语”进来的, 填完接着去课本
+    var name = h('input', { class: 'inp', type: 'text', maxlength: '8', placeholder: '名字或小名，例如：豆豆' });
     var av = AVATARS[Math.floor(Math.random() * AVATARS.length)], stage = 'g3';
     var avBox = h('div', { class: 'pick-av' });
     var stBox = h('div', { class: 'pick-st' });
@@ -218,17 +243,19 @@
     root.appendChild(h('div', { class: 'who newp' },
       h('div', { class: 'logo small' }, h('div', { class: 'logo-panda' }, '🐼'), h('h1', null, '团团英语岛')),
       h('div', { class: 'panel' },
-        h('h2', null, '添加小朋友'),
+        h('h2', null, '谁来玩？'),
         h('label', null, '叫什么名字？'), name,
         h('label', null, '选一个头像'), avBox,
         h('label', null, '现在几岁 / 读几年级？'), stBox,
-        h('p', { class: 'muted' }, '年级以后随时可以在首页切换。'),
+        h('p', { class: 'muted' }, '以后随时可以换。'),
         h('div', { class: 'row' },
-          canCancel ? h('button', { class: 'btn ghost', onclick: back('who') }, '取消') : null,
+          h('button', { class: 'btn ghost', onclick: back(!book && S.profiles().length ? 'who' : 'hub') }, '取消'),
           h('button', { class: 'btn primary grow', id: 'go-create', onclick: function () {
             snd.fx('ok');
-            S.addProfile((name.value || '').replace(/^\s+|\s+$/g, '') || '宝贝', av, stage);
-            TT.go('home');
+            var nm = (name.value || '').replace(/^\s+|\s+$/g, '') || '宝贝';
+            if (guest) { guest.name = nm; guest.avatar = av; guest.stage = stage; delete guest.guest; S.touch(); }
+            else S.addProfile(nm, av, stage);
+            if (book) render(); else TT.go('hub');
           } }, '开始冒险 🚀')))));
   }
 
@@ -576,13 +603,13 @@
           if (window.confirm('确定删除“' + q.name + '”的全部学习记录吗？删除后无法恢复。')) { S.removeProfile(q.id); render(); }
         } }, '删除')));
     });
-    body.appendChild(h('div', { class: 'sec' }, h('h3', null, '小朋友档案'), plist,
-      h('button', { class: 'btn ghost', onclick: function () { TT.go('who/new'); } }, '＋ 添加小朋友')));
+    body.appendChild(h('div', { class: 'sec' }, h('h3', null, '玩家档案'), plist,
+      h('button', { class: 'btn ghost', onclick: function () { TT.go('who/new'); } }, '＋ 添加一个人')));
 
     // ---- 离线 / 备份 ----
     var offBox = h('div', { class: 'muted' }, offlineText());
     body.appendChild(h('div', { class: 'sec' }, h('h3', null, '离线使用'), offBox,
-      canSW() ? h('button', { class: 'btn ghost', id: 'dl-audio', onclick: function () { downloadAudio(offBox); } }, '⬇️ 下载全部语音到本机') : null));
+      canSW() ? h('button', { class: 'btn ghost', id: 'dl-audio', onclick: function () { cacheAudio(Object.keys(TT.audioManifest || {}), offBox); } }, '⬇️ 下载全部语音到本机') : null));
 
     var ta = h('textarea', { class: 'inp ta', placeholder: '把备份文字粘贴到这里，再点“导入”' });
     body.appendChild(h('div', { class: 'sec' }, h('h3', null, '备份与换设备'),
@@ -602,9 +629,11 @@
     body.appendChild(h('div', { class: 'sec about' }, h('h3', null, '关于'),
       h('p', { class: 'muted' }, '团团英语岛 v' + VERSION + ' · 共 ' + countWords() + ' 个词条。',
         h('br'), '三～六年级：湘鲁版（湖南教育出版社 / 山东教育出版社，三年级起点），也可切换为人教版 PEP；一、二年级：人教版新起点；启蒙乐园按课本最先出现的话题编排。',
-        h('br'), '词表和句型依据教材单元词汇表整理，不含课文原文。学习记录只存在本机，应用不联网、无广告。')));
+        h('br'), '词表和句型依据教材单元词汇表整理，不含课文原文。',
+        h('br'), '出国旅游：泰语、越南语和对白的声音都是电脑合成的，人物是虚构的。签证、入境等信息请以官方最新通知为准。',
+        h('br'), '学习记录只存在本机，应用不联网、无广告。')));
 
-    root.appendChild(header('家长中心', 'home'));
+    root.appendChild(header('家长中心', 'hub'));
     root.appendChild(body);
     root.appendChild(nav('parent'));
   }
@@ -630,8 +659,9 @@
     if (canSW()) return '第一次打开后，应用本身会自动缓存。点下面的按钮可以把全部语音也存到本机，之后没有网络也能用。';
     return '当前通过局域网地址访问，需要保持电脑上的服务开着。部署到 HTTPS 网址或安装 APK 后可完全离线使用（见 README）。';
   }
-  function downloadAudio(box) {
-    var list = Object.keys(TT.audioManifest || {});
+  /* 把一批录音存到本机。list: 录音的文件名 (不带后缀) */
+  function cacheAudio(list, box) {
+    list = list.filter(function (id) { return TT.audioManifest && TT.audioManifest[id]; });
     if (!list.length || !window.caches) return toast('这个浏览器不支持离线缓存');
     var done = 0, fail = 0, i = 0, running = 0;
     box.textContent = '正在下载语音 0 / ' + list.length;
@@ -644,7 +674,7 @@
             cache.match(u).then(function (hit) { return hit || cache.add(u); }).then(function () { done++; }, function () { fail++; }).then(function () {
               running--;
               if ((done + fail) % 25 === 0 || done + fail === list.length) box.textContent = '正在下载语音 ' + (done + fail) + ' / ' + list.length;
-              if (done + fail === list.length) box.textContent = fail ? '完成，但有 ' + fail + ' 个没下载成功，可以再点一次。' : '✅ 全部语音已保存到本机，可以离线使用了。';
+              if (done + fail === list.length) box.textContent = fail ? '完成，但有 ' + fail + ' 个没下载成功，可以再点一次。' : '✅ ' + list.length + ' 条语音已保存到本机，没有网络也能听。';
               else pump();
             });
           })(url);
@@ -659,11 +689,12 @@
   function tick() {
     if (document.hidden || resting) return;
     var p = S.me();
-    var name = (location.hash.replace(/^#\/?/, '').split('/')[0]) || 'home';
+    var name = (location.hash.replace(/^#\/?/, '').split('/')[0]) || 'hub';
     if (!p || name === 'who' || name === 'parent') return;
     sessionSec += 15;
     S.addSeconds(p, 15);
     var lim = S.settings().limitMin;
+    if (p.guest || (document.querySelector('.st-scene') && !document.querySelector('.result'))) return;      // 大人自己用不提醒; 旅游的一站走完再提醒
     if (lim && sessionSec >= lim * 60) rest();
   }
   function rest() {
@@ -707,8 +738,17 @@
     el.textContent = css;
   }
 
+  /* 给 js/travel/pages.js 用的零件 */
+  TT.ui = {
+    root: function () { return root; }, topbar: topbar, header: header, modal: modal, toast: toast, starRow: starRow,
+    canSW: canSW, cacheAudio: cacheAudio
+  };
+
   TT.start = function () {
     root = document.getElementById('app');
+    // 很老的浏览器 (学习机): 关掉背景里的装饰动画, 免得卡
+    var cr = /Chrome\/(\d+)/.exec(navigator.userAgent);
+    if (cr && +cr[1] < 75) document.documentElement.classList.add('lite');
     capEmoji();
     window.addEventListener('resize', function () { if (TT.emojiLimit) capEmoji(); });
     TT.debug = /[?&]debug=1/.test(location.search);
@@ -716,7 +756,13 @@
     setInterval(tick, 15000);
     render();
     if (canSW()) {
-      try { navigator.serviceWorker.register('sw.js'); } catch (e) {}
+      var sw = navigator.serviceWorker, had = !!sw.controller;      // 第一次安装也会触发 controllerchange, 那次不用刷新
+      sw.addEventListener('controllerchange', function () {
+        if (!had) { had = true; return; }
+        newer = true;
+        if (!document.querySelector('.game') && !modals.length) location.reload();      // 正在玩就等这一局结束
+      });
+      try { sw.register('sw.js'); } catch (e) {}
     }
   };
 })();

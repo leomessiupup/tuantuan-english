@@ -4,10 +4,12 @@
   "type": "module",
   "description": "团团英语岛 的浏览器自动化测试 (用本机的 Chrome)",
   "scripts": {
+    "travel": "node travel.mjs",
     "all": "node all.mjs",
     "more": "node more.mjs",
     "audio": "node audio.mjs",
-    "smoke": "node smoke.mjs g3"
+    "smoke": "node smoke.mjs g3",
+    "back": "node back.mjs"
   },
   "dependencies": {
     "puppeteer-core": "^23.11.1"

@@ -1,6 +1,12 @@
-import { launch, BASE, sleep, shot, tap, autoplay } from './lib.mjs';
-const log = (...a) => console.log(...a);
-let fails = 0; const check = (name, ok, extra) => { if (!ok) fails++; log((ok ? '  ✓ ' : '  ✗ ') + name + (extra ? '  ' + extra : '')); };
+import { launch, BASE, sleep, shot, tap, autoplay, pool } from './lib.mjs';
+let fails = 0; const jobs = [];
+/* 每一段自己开浏览器, 互不影响, 所以几段一起跑; 结果按段打印 */
+const part = (title, fn) => jobs.push(async () => {
+  const out = [title], log = x => out.push(x);
+  const check = (name, ok, extra) => { if (!ok) fails++; log((ok ? '  ✓ ' : '  ✗ ') + name + (extra ? '  ' + extra : '')); };
+  try { await fn(check); } catch (e) { fails++; log('  ✗ 中断: ' + e.message); }
+  console.log(out.join('\n'));
+});
 
 async function fresh(viewport, stage) {
   const ctx = await launch(viewport);
@@ -12,8 +18,7 @@ async function fresh(viewport, stage) {
 const go = async (page, hash, sel) => { await page.evaluate(h => { location.hash = h; }, hash); await page.waitForSelector(sel); await sleep(700); };
 
 // ---------- 1. 描红: 真实的手指轨迹 ----------
-{
-  log('描红');
+part('描红', async check => {
   const { browser, page, errors } = await fresh(undefined, 'pre');
   await go(page, '#/play/abc/u1/trace', '.t-ink');
   const box = await (await page.$('.t-ink')).boundingBox();
@@ -33,11 +38,10 @@ const go = async (page, hash, sel) => { await page.evaluate(h => { location.hash
   check('按笔画写完 A 能通过', done, 'progress=' + p1);
   check('无报错', !errors.length, errors.join(' | '));
   await browser.close();
-}
+});
 
 // ---------- 2. 闯关失败分支 + 存档 ----------
-{
-  log('闯关答错');
+part('闯关答错', async check => {
   const { browser, page, errors } = await fresh(undefined, 'g4');
   await go(page, '#/play/n4a/u1/boss', '.opt');
   for (let i = 0; i < 12; i++) {
@@ -73,13 +77,12 @@ const go = async (page, hash, sel) => { await page.evaluate(h => { location.hash
   check('表情检测', em.panda && em.flag && em.zwj && em.two && !em.pua && !em.letter, JSON.stringify(em));
   check('无报错', !errors.length, errors.join(' | '));
   await browser.close();
-}
+});
 
 // ---------- 3. 各种屏幕 ----------
 const screens = { tablet: { width: 1280, height: 800, deviceScaleFactor: 1, isMobile: true, hasTouch: true }, small: { width: 360, height: 640, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, land: { width: 844, height: 390, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
   pad: { width: 1000, height: 600, deviceScaleFactor: 1, isMobile: true, hasTouch: true }, padp: { width: 600, height: 1000, deviceScaleFactor: 1, isMobile: true, hasTouch: true }, ipad: { width: 820, height: 1180, deviceScaleFactor: 1, isMobile: true, hasTouch: true }, bigland: { width: 932, height: 430, deviceScaleFactor: 1, isMobile: true, hasTouch: true } };
-for (const [name, vp] of Object.entries(screens)) {
-  log('屏幕 ' + name);
+for (const [name, vp] of Object.entries(screens)) part('屏幕 ' + name, async check => {
   const { browser, page, errors } = await fresh(vp, 'g5');
   await shot(page, `s-${name}-home`);
   await go(page, '#/unit/n5a/u4', '.a-card'); await shot(page, `s-${name}-unit`);
@@ -102,6 +105,7 @@ for (const [name, vp] of Object.entries(screens)) {
   await go(page, '#/album', '.stk'); await shot(page, `s-${name}-album`);
   check('无报错', !errors.length, errors.join(' | '));
   await browser.close();
-}
-log(fails ? `\n${fails} 项失败` : '\n全部通过');
+});
+await pool(4, jobs);
+console.log(fails ? `\n${fails} 项失败` : '\n全部通过');
 process.exit(fails ? 1 : 0);

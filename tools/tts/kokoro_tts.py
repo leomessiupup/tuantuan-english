@@ -4,8 +4,9 @@
 由 tools/build.mjs 调用, 一般不用手动跑:
     .toolchain/tts-venv/bin/python tools/tts/kokoro_tts.py jobs.json
 
-jobs.json: { "voice": "af_heart", "zhVoice": "zf_001", "items": [ { "slug", "text", "kind", "out" } ] }
-    kind = word (单词/词组) | sent (句子) | letter (字母) | zh (中文提示)
+jobs.json: { "voice": "af_heart", "zhVoice": "zf_001", "items": [ { "slug", "text", "kind", "out", "voice"? } ] }
+    kind  = word (单词/词组) | sent (句子) | talk (旅游剧情里的对白, 语速比较自然) | letter (字母) | zh (中文提示)
+    voice = 这一条单独用的音色 (旅游剧情里每个角色不一样), 不写就用上面那个
 每条写出一个 24kHz 单声道 wav (去掉首尾静音, 音量统一), 并在 jobs.json 旁边写一份 .log.json (音标, 时长)。
 """
 import json
@@ -20,10 +21,11 @@ import numpy as np
 import soundfile as sf
 from kokoro import KModel, KPipeline
 
-SR = 24000
+from common import SR, polish
+
 EN_REPO = 'hexgrad/Kokoro-82M'
 ZH_REPO = 'hexgrad/Kokoro-82M-v1.1-zh'
-SPEED = {'word': 0.85, 'sent': 0.85, 'letter': 0.85}   # 比正常语速稍慢, 方便孩子跟读
+SPEED = {'word': 0.85, 'sent': 0.85, 'letter': 0.85, 'talk': 0.92}   # 比正常语速稍慢, 方便孩子跟读
 
 # ---------- 读音修正 (Kokoro 的音标写法: A=eɪ I=aɪ O=oʊ W=aʊ Y=ɔɪ) ----------
 # 课本里的中文人名、地名, 以及词典读错的词
@@ -35,6 +37,9 @@ SAY = {
     'Turpan': 'tˌʊɹpˈɑn', "Xi'an": 'ʃˈiˈɑn', 'Zhangjiajie': 'ʤˈɑŋʤjˌɑʤjˈɛ', 'Dalian': 'dˈɑljˈɛn', 'Zhuhai': 'ʤˈuhˈI',
     'Jinggangshan': 'ʤˈɪŋɡˌɑŋʃˈɑn', 'Changsha': 'ʧˈɑŋʃˈɑ', 'Chi': 'ʧˈi', 'taijiquan': 'tˌIʤiʧwˈɑn', 'pipa': 'pˈipˈɑ',
     'jiaozi': 'ʤjˈWdzə', 'Bethune': 'bəθjˈun', 'Lucas': 'lˈukəs', 'Ms': 'mˈɪz', 'Shh': 'ʃʃ', 'shh': 'ʃʃ',
+    # 旅游篇
+    'Tuantuan': 'twˈɑntwˌɑn', 'Chiang': 'ʧjˈɑŋ', 'Mai': 'mˈI', 'Phuket': 'pˌukˈɛt', 'Da Nang': 'dˌɑ nˈɑŋ', 'Ho Chi Minh': 'hˌO ʧˌi mˈɪn', 'pho': 'fˈʌ', 'banh mi': 'bˌɑn mˈi', 'bun cha': 'bˌun ʧˈɑ',
+    'Tom yum': 'tˌɑm jˈʌm', 'Pad thai': 'pˌæd tˈI', 'baht': 'bˈɑt',
     'mooncake': 'mˈunkˌAk', 'mooncakes': 'mˈunkˌAks', 'poorer': 'pˈʊɹəɹ',
 }
 # 单独念 (单词卡) 时要用的读法: 多音词按课本里的词性, 虚词用重读式
@@ -55,14 +60,14 @@ WEAK_OK = {'to', 'the', 'a', 'an', 'of', 'at', 'for', 'in', 'on', 'and', 'or', '
 
 
 def mark(text, table):
-    """把表里的词换成 Kokoro 的行内音标写法 [词](/音标/)。"""
+    """把表里的词换成 Kokoro 的行内音标写法 [词](/音标/)。已经换过的部分不再动。"""
     for w in sorted(table, key=len, reverse=True):
         pat = r"(?<![\w\[/])" + re.escape(w) + r"(?:'s|s')?(?![\w\]])"
         def rep(m, w=w):
             tail = m.group(0)[len(w):]
             ph = table[w] + ('z' if tail else '')
             return '[%s](/%s/)' % (m.group(0), ph)
-        text = re.sub(pat, rep, text)
+        text = ''.join(x if x.startswith('[') and x.endswith('/)') else re.sub(pat, rep, x) for x in re.split(r'(\[[^\]]*\]\(/[^)]*/\))', text))
     return text
 
 
@@ -99,35 +104,6 @@ def en_phonemes(g2p, item):
             ph = stress(ph)
         out += ph + (t.whitespace or '')
     return out.strip() or ps
-
-
-def polish(a, lead=0.02, tail=0.12, target=0.09):
-    """去掉首尾静音, 留一点余量; 把响度拉到一致。"""
-    a = np.asarray(a, dtype=np.float32)
-    if not len(a):
-        return a
-    win = 240
-    n = len(a) // win
-    if n >= 4:
-        env = np.sqrt((a[:n * win].reshape(n, win) ** 2).mean(axis=1))
-        thr = max(env.max() * 0.03, 1e-4)
-        loud = np.nonzero(env > thr)[0]
-        if len(loud):
-            s = max(0, loud[0] * win - int(lead * SR))
-            e = min(len(a), (loud[-1] + 1) * win + int(tail * SR))
-            a = a[s:e]
-    voiced = a[np.abs(a) > 0.01]
-    rms = float(np.sqrt((voiced ** 2).mean())) if len(voiced) else 0.0
-    if rms > 0:
-        a = a * (target / rms)
-    peak = float(np.abs(a).max())
-    if peak > 0.95:
-        a = a * (0.95 / peak)
-    k = min(len(a) // 2, int(0.008 * SR))
-    if k:
-        a[:k] *= np.linspace(0, 1, k, dtype=np.float32)
-        a[-k:] *= np.linspace(1, 0, k, dtype=np.float32)
-    return a
 
 
 def frames(a, win=240):
@@ -238,10 +214,9 @@ def main():
 
     if en:
         pipe = KPipeline(lang_code='b' if voice[0] == 'b' else 'a', repo_id=EN_REPO)
-        pack = pipe.load_voice(voice)
         for it in en:
             ps = en_phonemes(pipe.g2p, it)
-            a, note = speak(pipe.model, pack, ps, SPEED[it['kind']])
+            a, note = speak(pipe.model, pipe.load_voice(it.get('voice') or voice), ps, SPEED[it['kind']])
             if len(a) < SR * 0.12:
                 print('FAIL %s: 没有声音 (%s)' % (it['slug'], ps), flush=True)
                 continue
